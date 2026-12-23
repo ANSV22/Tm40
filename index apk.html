@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TM40 — Stream Movies & Web Series</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: { obsidian: '#09090d', surface: '#111118', card: '#161622' }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background: #09090d; color: #f3f4f6; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+    .hide-scrollbar::-webkit-scrollbar { height: 5px; width: 5px; }
+    .hide-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 9999px; }
+    @media (max-width: 768px) { .hide-scrollbar::-webkit-scrollbar { display: none; } .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; } }
+    .glass-nav { background: rgba(9,9,13,.86); backdrop-filter: blur(18px); }
+    .glass-card { background: rgba(22,22,34,.85); backdrop-filter: blur(16px); }
+    .hero-gradient {
+      background: linear-gradient(90deg, rgba(9,9,13,.98) 0%, rgba(9,9,13,.76) 48%, rgba(9,9,13,.15) 100%),
+                  linear-gradient(0deg, rgba(9,9,13,1) 0%, rgba(9,9,13,.25) 50%, rgba(9,9,13,.45) 100%);
+    }
+    @keyframes kenBurns { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07) translate3d(-1%,-0.5%,0); } }
+    .animate-ken-burns { animation: kenBurns 22s ease-in-out infinite; }
+    @keyframes marqueeScroll { 0% { transform: translate3d(0,0,0); } 100% { transform: translate3d(-50%,0,0); } }
+    .marquee-mask { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+    .marquee-track { display: flex; width: max-content; gap: .75rem; animation: marqueeScroll 34s linear infinite; }
+    .marquee-mask:hover .marquee-track { animation-play-state: paused; }
+    .rank-number { font-weight: 900; line-height: .85; color: #09090d; -webkit-text-stroke: 2.5px rgba(255,255,255,.85); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-in { animation: fadeIn .25s ease forwards; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#09090d] text-gray-100 antialiased">
+
+  <header class="fixed top-0 inset-x-0 z-40 glass-nav border-b border-white/10">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-4">
+        <button onclick="switchTab('home')" class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-orange-500 flex items-center justify-center font-black text-[11px] text-white">TM40</div>
+          <span class="text-lg font-black text-white">TM<span class="text-rose-400">40</span></span>
+        </button>
+        <nav class="hidden lg:flex items-center gap-1">
+          <button data-tab="home" onclick="switchTab('home')" class="nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold">Home</button>
+          <button data-tab="trending" onclick="switchTab('trending')" class="nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold">🔥 Trending</button>
+          <button data-tab="otts" onclick="switchTab('otts')" class="nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold">OTTs</button>
+          <button data-tab="history" onclick="switchTab('history')" class="nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold">History <span id="nav-hist-count" class="text-xs text-gray-400">0</span></button>
+          <button data-tab="downloads" onclick="switchTab('downloads')" class="nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold">Downloads <span id="nav-dl-count" class="text-xs text-rose-400">0</span></button>
+        </nav>
+      </div>
+      <div class="flex items-center gap-2 flex-1 max-w-md justify-end">
+        <div class="relative flex-1 max-w-[210px]">
+          <input id="search-input" type="text" placeholder="Search title, OTT..." oninput="handleSearch(this.value)"
+            class="w-full pl-3.5 pr-7 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs sm:text-sm text-white placeholder-gray-400 focus:outline-none focus:border-rose-500/70" />
+          <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs">✕</button>
+        </div>
+        <button onclick="openChannelModal()" class="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold">Channel</button>
+        <button onclick="openAdminModal()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-bold">🔒 Admin</button>
+      </div>
+    </div>
+    <div class="lg:hidden flex items-center gap-1 overflow-x-auto hide-scrollbar border-t border-white/5 px-2.5 py-1.5">
+      <button data-tab="home" onclick="switchTab('home')" class="nav-btn px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap">Home</button>
+      <button data-tab="trending" onclick="switchTab('trending')" class="nav-btn px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap">🔥 Trending</button>
+      <button data-tab="otts" onclick="switchTab('otts')" class="nav-btn px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap">OTTs</button>
+      <button data-tab="history" onclick="switchTab('history')" class="nav-btn px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap">History</button>
+      <button data-tab="downloads" onclick="switchTab('downloads')" class="nav-btn px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap">Downloads</button>
+    </div>
+  </header>
+
+  <main id="app-main" class="pt-28 lg:pt-16 pb-16 min-h-screen"></main>
+
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[90] hidden px-5 py-2.5 rounded-full bg-[#161622] border border-white/15 text-sm font-semibold text-white shadow-2xl"></div>
+
+  <!-- Player & Details Modal -->
+  <div id="detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-2 sm:p-5 bg-black/85 backdrop-blur-md">
+    <div class="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto hide-scrollbar bg-[#111118] border border-white/15 rounded-3xl p-4 sm:p-6 animate-fade-in">
+      <button onclick="closeDetailModal()" class="float-right w-9 h-9 rounded-full bg-white/10 hover:bg-rose-600 text-white font-bold">✕</button>
+      <div class="relative aspect-video rounded-2xl overflow-hidden bg-black mb-4">
+        <img id="modal-poster-bg" src="" alt="" class="w-full h-full object-cover opacity-70" />
+        <video id="modal-video" class="hidden w-full h-full object-cover bg-black" controls playsinline></video>
+        <div id="modal-overlay" class="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent flex flex-col justify-end p-5">
+          <span id="modal-ott-badge" class="w-fit px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white mb-2"></span>
+          <h2 id="modal-title" class="text-2xl sm:text-3xl font-black text-white mb-3"></h2>
+          <div class="flex flex-wrap gap-2.5">
+            <button id="modal-play-btn" onclick="startPlayback()" class="px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold">▶ Stream Now</button>
+            <button onclick="saveDemoDownload()" class="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-sm font-semibold">⬇ Save Offline</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 mb-4">
+        <button id="tab-more" onclick="setDetailTab('more')" class="px-4 py-1.5 rounded-full text-xs font-bold bg-white text-black">More Like This</button>
+        <button id="tab-info" onclick="setDetailTab('info')" class="px-4 py-1.5 rounded-full text-xs font-bold bg-white/10 text-gray-300">Details</button>
+      </div>
+      <div id="detail-tab-content"></div>
+    </div>
+  </div>
+
+  <!-- Channel Modal -->
+  <div id="channel-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80">
+    <div class="w-full max-w-md glass-card border border-white/15 rounded-3xl p-6 text-center animate-fade-in">
+      <h3 class="text-xl font-black text-white mb-1">Join Official Channel</h3>
+      <p class="text-sm text-sky-400 font-semibold mb-4">@Telugumovies40</p>
+      <div class="flex justify-center gap-2">
+        <button onclick="copyChannelHandle()" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-sm font-bold">Copy @Telugumovies40</button>
+        <button onclick="closeChannelModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-sm font-semibold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin / Owner Modal (Direct Code Login + Password Change + Edit/Delete + Optional Supabase Sync) -->
+  <div id="admin-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md">
+    <div class="w-full max-w-3xl max-h-[92vh] overflow-y-auto hide-scrollbar glass-card border border-white/15 rounded-3xl p-5 sm:p-6 animate-fade-in">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg sm:text-xl font-black text-white">TM40 Owner / Admin Panel</h3>
+        <button onclick="closeAdminModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-600 text-white font-bold">✕</button>
+      </div>
+
+      <div id="admin-login-box" class="space-y-3 max-w-sm mx-auto py-4">
+        <select id="admin-role" class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-sm text-white">
+          <option value="Admin">Admin</option>
+          <option value="Owner">Owner</option>
+        </select>
+        <input id="admin-user" type="text" placeholder="Username (admin)" class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+        <input id="admin-pass" type="password" placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+        <button onclick="loginAdmin()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm">Unlock Panel</button>
+      </div>
+
+      <div id="admin-dashboard" class="hidden space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+          <span id="admin-session-label" class="text-xs font-bold text-emerald-400"></span>
+          <div class="flex items-center gap-2">
+            <label class="text-xs text-gray-300 flex items-center gap-1.5 cursor-pointer">
+              <input id="sync-supabase" type="checkbox" class="accent-rose-500" /> Sync Supabase
+            </label>
+            <button onclick="logoutAdmin()" class="px-3 py-1 rounded-lg bg-white/10 text-xs font-semibold">Lock</button>
+          </div>
+        </div>
+
+        <!-- Add / Edit Form -->
+        <form onsubmit="saveMovieForm(event)" class="grid sm:grid-cols-2 gap-3">
+          <input type="hidden" id="edit-movie-id" />
+          <div class="sm:col-span-2 flex gap-2">
+            <input id="m-title" required placeholder="Movie / Series Title" class="flex-1 px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+            <select id="m-type" class="px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white">
+              <option value="movie">Movie</option>
+              <option value="series">Series</option>
+            </select>
+            <button type="button" onclick="fetchTMDBMeta()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold">Fetch TMDB</button>
+          </div>
+          <select id="m-ott" class="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white">
+            <option>Aha</option><option>Netflix</option><option>Prime Video</option><option>JioHotstar</option><option>SonyLIV</option><option>ZEE5</option>
+          </select>
+          <input id="m-year" type="number" value="2026" placeholder="Year" class="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+          <input id="m-poster" required placeholder="Poster URL (TMDB w500)" class="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+          <input id="m-stream" placeholder="Stream URL (.mp4 / .m3u8)" class="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+          <input id="m-genre" placeholder="Genre (Action, Thriller)" class="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white" />
+          <label class="flex items-center gap-2 text-xs text-gray-300 px-1">
+            <input id="m-trending" type="checkbox" class="accent-rose-500" /> Mark as Trending
+          </label>
+          <textarea id="m-desc" rows="2" placeholder="Description" class="sm:col-span-2 px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm text-white"></textarea>
+          <div class="sm:col-span-2 flex gap-2">
+            <button id="m-submit-btn" type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold">Publish to TM40</button>
+            <button type="button" onclick="resetMovieForm()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-semibold">Reset</button>
+          </div>
+        </form>
+
+        <!-- Change Password -->
+        <div class="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+          <div class="text-xs font-bold text-gray-300 uppercase">Change Admin / Owner Password</div>
+          <div class="grid sm:grid-cols-3 gap-2">
+            <input id="old-pass" type="password" placeholder="Current password" class="px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white" />
+            <input id="new-pass" type="password" placeholder="New password" class="px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white" />
+            <button onclick="changeAdminPassword()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold">Update Password</button>
+          </div>
+        </div>
+
+        <!-- Manage Movies -->
+        <div>
+          <div class="text-xs font-bold text-gray-400 uppercase mb-2">Manage Titles (Edit Expired Links / Delete)</div>
+          <div id="admin-movie-list" class="space-y-2 max-h-60 overflow-y-auto hide-scrollbar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://ubjxzohceudtlzkzvrur.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_yfDtv7KlXgDk4yjp1pVgvA_WMaaOw0r';
+    const TMDB_API_KEY = 'cc179973dc6c700e992ae0cccbe4dfca';
+    const OTT_LIST = ['Aha', 'Netflix', 'Prime Video', 'JioHotstar', 'SonyLIV', 'ZEE5'];
+
+    let sbClient = null;
+    try {
+      if (window.supabase && SUPABASE_URL && SUPABASE_KEY) {
+        sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      }
+    } catch (_) { sbClient = null; }
+
+    const DEFAULT_MOVIES = [
+      { id: 'm1', title: 'Kalki 2898 AD', type: 'movie', ott: 'Prime Video', year: 2024, genre: 'Sci-Fi, Action', trending: true, recentlyAdded: true,
+        poster: 'https://image.tmdb.org/t/p/w500/rstcAn66P4p2R2Z1k4y0i5.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/u0n49b4AtW2S65g6R1H8R5d9q8X.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+        desc: 'A futuristic epic journey across Kashi and Shambhala.' },
+      { id: 'm2', title: 'Salaar: Part 1', type: 'movie', ott: 'JioHotstar', year: 2023, genre: 'Action, Thriller', trending: true, recentlyAdded: true,
+        poster: 'https://image.tmdb.org/t/p/w500/p06e7Y0g0b9m4q9h4x5Z6w1L2v3.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/q6y0Go1tsGEsmtFryDOJo3dEmqu.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+        desc: 'Two sworn friends stand on opposite sides of Khansaar.' },
+      { id: 'm3', title: 'Committee Kurrollu', type: 'movie', ott: 'Aha', year: 2024, genre: 'Drama, Comedy', trending: false, recentlyAdded: true,
+        poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/r2J02Z2OpNTctfOSN1Ydgii51I3.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+        desc: 'Childhood friends reunite for a village festival.' },
+      { id: 'm4', title: 'Mirzapur', type: 'series', ott: 'Prime Video', year: 2024, genre: 'Crime, Thriller', trending: true, recentlyAdded: false,
+        poster: 'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+        desc: 'Power struggles intensify across Purvanchal.' },
+      { id: 'm5', title: 'Money Heist', type: 'series', ott: 'Netflix', year: 2023, genre: 'Heist, Drama', trending: true, recentlyAdded: false,
+        poster: 'https://image.tmdb.org/t/p/w500/reEMJA1uzscCbkpeRJeTT2bjqUp.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/xJHokMblkbke0umzh4O79hwgHx.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4',
+        desc: 'The Professor orchestrates an unforgettable heist.' },
+      { id: 'm6', title: 'Scam 1992', type: 'series', ott: 'SonyLIV', year: 2022, genre: 'Biography, Drama', trending: false, recentlyAdded: true,
+        poster: 'https://image.tmdb.org/t/p/w500/7WUHn8h6o38mH4J8v2G9n4C5x1K.jpg',
+        backdrop: 'https://image.tmdb.org/t/p/w1280/6MKr3KgOLmzOP6MSuZERO41LCTL.jpg',
+        stream: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4',
+        desc: 'The rise and fall of stockbroker Harshad Mehta.' }
+    ];
+
+    const STORAGE_KEYS = {
+      movies: 'tm40_movies_v1',
+      history: 'tm40_history_v1',
+      downloads: 'tm40_downloads_v1',
+      password: 'tm40_admin_pass_v1',
+      syncSb: 'tm40_sync_sb_v1'
+    };
+
+    let state = {
+      tab: 'home',
+      selectedOtt: 'Aha',
+      search: '',
+      movies: loadMovies(),
+      history: loadJson(STORAGE_KEYS.history, {}),
+      downloads: loadJson(STORAGE_KEYS.downloads, []),
+      adminSession: null,
+      activeMovie: null
+    };
+
+    function loadJson(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (_) { return fallback; }
+    }
+    function saveJson(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+    }
+    function getAdminPassword() {
+      return localStorage.getItem(STORAGE_KEYS.password) || 'vinay1431@';
+    }
+    function loadMovies() {
+      const saved = loadJson(STORAGE_KEYS.movies, null);
+      return Array.isArray(saved) && saved.length ? saved : [...DEFAULT_MOVIES];
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function updateCounters() {
+      const hCount = Object.keys(state.history).length;
+      document.getElementById('nav-hist-count').textContent = hCount;
+      document.getElementById('nav-dl-count').textContent = state.downloads.length;
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = `nav-btn px-3.5 py-1.5 rounded-full text-sm font-semibold transition-all ${active ? 'bg-white text-black' : 'text-gray-300 hover:bg-white/10'}`;
+      });
+      render();
+    }
+
+    function handleSearch(val) {
+      state.search = val.trim().toLowerCase();
+      document.getElementById('clear-search-btn').classList.toggle('hidden', !state.search);
+      render();
+    }
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      handleSearch('');
+    }
+
+    function cardHtml(m, rank = null) {
+      const hist = state.history[m.id];
+      const pct = hist && hist.duration ? Math.min(100, Math.round((hist.time / hist.duration) * 100)) : 0;
+      return `
+        <div onclick="openDetail('${m.id}')" class="group relative flex-shrink-0 w-[112px] sm:w-[140px] cursor-pointer">
+          ${rank ? `<span class="rank-number absolute -left-3 bottom-7 text-5xl z-10 pointer-events-none">${rank}</span>` : ''}
+          <div class="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#161622] border border-white/10 group-hover:border-rose-500/70 transition-all">
+            <img src="${m.poster}" alt="${m.title}" loading="lazy" onerror="this.src='https://placehold.co/300x450/161622/f3f4f6?text=TM40'" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-rose-300">${m.ott}</span>
+            ${pct > 0 ? `<div class="absolute inset-x-0 bottom-0 h-1 bg-white/20"><div class="h-full bg-rose-500" style="width:${pct}%"></div></div>` : ''}
+          </div>
+          <div class="mt-1.5 text-xs font-bold text-white truncate">${m.title}</div>
+          <div class="text-[10px] text-gray-400">${m.year || ''} • ${m.type}</div>
+        </div>`;
+    }
+
+    function render() {
+      updateCounters();
+      const main = document.getElementById('app-main');
+
+      if (state.search) {
+        const matches = state.movies.filter(m =>
+          `${m.title} ${m.ott} ${m.genre || ''} ${m.type}`.toLowerCase().includes(state.search)
+        );
+        main.innerHTML = `
+          <section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+            <h2 class="text-xl font-black mb-4">Search Results (${matches.length})</h2>
+            <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-3">${matches.map(m => cardHtml(m)).join('') || '<p class="text-gray-400 col-span-full">No titles found.</p>'}</div>
+          </section>`;
+        return;
+      }
+
+      if (state.tab === 'trending') {
+        const list = state.movies.filter(m => m.trending);
+        main.innerHTML = `
+          <section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+            <h2 class="text-2xl font-black mb-5">🔥 Trending Now on TM40</h2>
+            <div class="flex flex-wrap gap-6">${list.map((m, i) => cardHtml(m, i + 1)).join('')}</div>
+          </section>`;
+        return;
+      }
+
+      if (state.tab === 'otts') {
+        const filtered = state.movies.filter(m => m.ott === state.selectedOtt);
+        main.innerHTML = `
+          <section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+            <div class="flex flex-wrap gap-2 mb-6">
+              ${OTT_LIST.map(ott => `<button onclick="selectOtt('${ott}')" class="px-4 py-2 rounded-full text-xs font-extrabold ${state.selectedOtt === ott ? 'bg-rose-600 text-white' : 'bg-white/10 text-gray-300'}">${ott}</button>`).join('')}
+            </div>
+            <h2 class="text-xl font-black mb-4">${state.selectedOtt} Catalog (${filtered.length})</h2>
+            <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-3">${filtered.map(m => cardHtml(m)).join('') || '<p class="text-gray-400 col-span-full">No titles in this OTT yet.</p>'}</div>
+          </section>`;
+        return;
+      }
+
+      if (state.tab === 'history') {
+        const items = Object.values(state.history).sort((a, b) => b.updatedAt - a.updatedAt);
+        main.innerHTML = `
+          <section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-xl font-black">Watch History</h2>
+              <button onclick="clearHistory()" class="px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-rose-300">Clear History</button>
+            </div>
+            <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-3">${items.map(h => {
+              const m = state.movies.find(x => x.id === h.id);
+              return m ? cardHtml(m) : '';
+            }).join('') || '<p class="text-gray-400 col-span-full">No watch history yet.</p>'}</div>
+          </section>`;
+        return;
+      }
+
+      if (state.tab === 'downloads') {
+        main.innerHTML = `
+          <section class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+            <h2 class="text-xl font-black mb-4">Saved Offline (${state.downloads.length})</h2>
+            <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-3">${state.downloads.map(m => cardHtml(m)).join('') || '<p class="text-gray-400 col-span-full">No saved downloads.</p>'}</div>
+          </section>`;
+        return;
+      }
+
+      // HOME
+      const hero = state.movies[0] || DEFAULT_MOVIES[0];
+      const recent = state.movies.slice(0, 8);
+      const trending = state.movies.filter(m => m.trending);
+      const ottFiltered = state.movies.filter(m => m.ott === state.selectedOtt);
+      const continueItems = Object.values(state.history).sort((a, b) => b.updatedAt - a.updatedAt);
+
+      main.innerHTML = `
+        <section class="relative h-[340px] sm:h-[430px] overflow-hidden">
+          <img src="${hero.backdrop || hero.poster}" class="w-full h-full object-cover animate-ken-burns" />
+          <div class="hero-gradient absolute inset-0 flex items-end">
+            <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 pb-8">
+              <span class="px-2.5 py-1 rounded-full bg-rose-600 text-[11px] font-extrabold uppercase">${hero.ott}</span>
+              <h1 class="text-3xl sm:text-5xl font-black text-white mt-2">${hero.title}</h1>
+              <p class="text-xs sm:text-sm text-gray-300 max-w-xl mt-2 line-clamp-2">${hero.desc || ''}</p>
+              <button onclick="openDetail('${hero.id}')" class="mt-4 px-6 py-2.5 rounded-full bg-white text-black text-sm font-extrabold hover:bg-rose-500 hover:text-white transition-all">▶ Watch Now</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 space-y-8 mt-5">
+          <!-- Strict OTT Selector -->
+          <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar">
+            ${OTT_LIST.map(ott => `<button onclick="selectOtt('${ott}')" class="px-4 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap ${state.selectedOtt === ott ? 'bg-rose-600 text-white' : 'bg-white/10 text-gray-300'}">${ott}</button>`).join('')}
+          </div>
+
+          <!-- Strict Selected OTT Row -->
+          <section>
+            <h2 class="text-base sm:text-lg font-black mb-3">${state.selectedOtt} Exclusives</h2>
+            <div class="flex gap-3 overflow-x-auto hide-scrollbar pb-2">${ottFiltered.map(m => cardHtml(m)).join('') || '<p class="text-xs text-gray-400">No titles in this OTT yet.</p>'}</div>
+          </section>
+
+          <!-- Recently Added Moving Marquee -->
+          <section>
+            <h2 class="text-base sm:text-lg font-black mb-3">Recently Added</h2>
+            <div class="marquee-mask">
+              <div class="marquee-track">${[...recent, ...recent].map(m => cardHtml(m)).join('')}</div>
+            </div>
+          </section>
+
+          ${continueItems.length ? `
+          <section>
+            <h2 class="text-base sm:text-lg font-black mb-3">Continue Watching</h2>
+            <div class="flex gap-3 overflow-x-auto hide-scrollbar pb-2">${continueItems.map(h => {
+              const m = state.movies.find(x => x.id === h.id);
+              return m ? cardHtml(m) : '';
+            }).join('')}</div>
+          </section>` : ''}
+
+          <!-- Trending Ranked Row -->
+          <section>
+            <h2 class="text-base sm:text-lg font-black mb-4">🔥 Trending Now</h2>
+            <div class="flex gap-6 overflow-x-auto hide-scrollbar pb-2 pl-3">${trending.map((m, i) => cardHtml(m, i + 1)).join('')}</div>
+          </section>
+        </div>`;
+    }
+
+    function selectOtt(ott) {
+      state.selectedOtt = ott;
+      render();
+    }
+
+    function openDetail(id) {
+      const m = state.movies.find(x => x.id === id);
+      if (!m) return;
+      state.activeMovie = m;
+      const vid = document.getElementById('modal-video');
+      vid.pause();
+      vid.classList.add('hidden');
+      document.getElementById('modal-overlay').classList.remove('hidden');
+      document.getElementById('modal-poster-bg').src = m.backdrop || m.poster;
+      document.getElementById('modal-ott-badge').textContent = m.ott;
+      document.getElementById('modal-title').textContent = m.title;
+      const saved = state.history[m.id];
+      document.getElementById('modal-play-btn').textContent = saved?.time > 3 ? `▶ Resume (${Math.floor(saved.time)}s)` : '▶ Stream Now';
+      setDetailTab('more');
+      const modal = document.getElementById('detail-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDetailModal() {
+      const vid = document.getElementById('modal-video');
+      if (state.activeMovie && vid.currentTime > 0) {
+        state.history[state.activeMovie.id] = { id: state.activeMovie.id, time: vid.currentTime, duration: vid.duration || 100, updatedAt: Date.now() };
+        saveJson(STORAGE_KEYS.history, state.history);
+      }
+      vid.pause();
+      document.getElementById('detail-modal').classList.add('hidden');
+      document.getElementById('detail-modal').classList.remove('flex');
+      render();
+    }
+
+    function startPlayback() {
+      const m = state.activeMovie;
+      if (!m) return;
+      const vid = document.getElementById('modal-video');
+      vid.src = m.stream || DEFAULT_MOVIES[0].stream;
+      vid.classList.remove('hidden');
+      document.getElementById('modal-overlay').classList.add('hidden');
+      vid.onloadedmetadata = () => {
+        const saved = state.history[m.id];
+        if (saved?.time && saved.time < (vid.duration || 9999) - 2) vid.currentTime = saved.time;
+        vid.play().catch(() => {});
+      };
+      vid.ontimeupdate = () => {
+        state.history[m.id] = { id: m.id, time: vid.currentTime, duration: vid.duration || 100, updatedAt: Date.now() };
+        saveJson(STORAGE_KEYS.history, state.history);
+      };
+    }
+
+    function setDetailTab(tab) {
+      document.getElementById('tab-more').className = `px-4 py-1.5 rounded-full text-xs font-bold ${tab === 'more' ? 'bg-white text-black' : 'bg-white/10 text-gray-300'}`;
+      document.getElementById('tab-info').className = `px-4 py-1.5 rounded-full text-xs font-bold ${tab === 'info' ? 'bg-white text-black' : 'bg-white/10 text-gray-300'}`;
+      const m = state.activeMovie;
+      const box = document.getElementById('detail-tab-content');
+      if (tab === 'info') {
+        box.innerHTML = `<p class="text-sm text-gray-300 mb-2">${m.desc || 'No description.'}</p><div class="text-xs text-gray-400">OTT: ${m.ott} • Year: ${m.year || '-'} • Genre: ${m.genre || '-'}</div>`;
+      } else {
+        const similar = state.movies.filter(x => x.id !== m.id && (x.ott === m.ott || x.type === m.type)).slice(0, 6);
+        box.innerHTML = `<div class="flex gap-3 overflow-x-auto hide-scrollbar">${similar.map(x => cardHtml(x)).join('')}</div>`;
+      }
+    }
+
+    function saveDemoDownload() {
+      const m = state.activeMovie;
+      if (!m) return;
+      if (!state.downloads.some(x => x.id === m.id)) {
+        state.downloads.unshift(m);
+        saveJson(STORAGE_KEYS.downloads, state.downloads);
+      }
+      showToast(`${m.title} saved to Downloads`);
+      updateCounters();
+    }
+
+    function clearHistory() {
+      state.history = {};
+      saveJson(STORAGE_KEYS.history, {});
+      render();
+    }
+
+    function openChannelModal() {
+      const m = document.getElementById('channel-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeChannelModal() {
+      const m = document.getElementById('channel-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function copyChannelHandle() {
+      navigator.clipboard?.writeText('@Telugumovies40');
+      showToast('Copied @Telugumovies40');
+    }
+
+    function openAdminModal() {
+      const m = document.getElementById('admin-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      document.getElementById('sync-supabase').checked = loadJson(STORAGE_KEYS.syncSb, false);
+      renderAdminMovies();
+    }
+    function closeAdminModal() {
+      const m = document.getElementById('admin-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function loginAdmin() {
+      const role = document.getElementById('admin-role').value;
+      const user = document.getElementById('admin-user').value.trim();
+      const pass = document.getElementById('admin-pass').value;
+      if (user === 'admin' && pass === getAdminPassword()) {
+        state.adminSession = { role, user };
+        document.getElementById('admin-login-box').classList.add('hidden');
+        document.getElementById('admin-dashboard').classList.remove('hidden');
+        document.getElementById('admin-session-label').textContent = `Logged in as ${role} (${user})`;
+        renderAdminMovies();
+      } else {
+        showToast('Invalid admin credentials');
+      }
+    }
+    function logoutAdmin() {
+      state.adminSession = null;
+      document.getElementById('admin-dashboard').classList.add('hidden');
+      document.getElementById('admin-login-box').classList.remove('hidden');
+    }
+    function changeAdminPassword() {
+      const oldP = document.getElementById('old-pass').value;
+      const newP = document.getElementById('new-pass').value.trim();
+      if (oldP !== getAdminPassword()) return showToast('Current password wrong');
+      if (newP.length < 4) return showToast('Password too short');
+      localStorage.setItem(STORAGE_KEYS.password, newP);
+      document.getElementById('old-pass').value = '';
+      document.getElementById('new-pass').value = '';
+      showToast('Password updated');
+    }
+    async function fetchTMDBMeta() {
+      const title = document.getElementById('m-title').value.trim();
+      const type = document.getElementById('m-type').value === 'series' ? 'tv' : 'movie';
+      if (!title) return showToast('Enter title first');
+      try {
+        const res = await fetch(`https://api.themoviedb.org/3/search/${type}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(title)}`);
+        const data = await res.json();
+        const hit = data.results?.[0];
+        if (!hit) return showToast('Not found on TMDB');
+        document.getElementById('m-title').value = hit.title || hit.name || title;
+        document.getElementById('m-year').value = (hit.release_date || hit.first_air_date || '2026').slice(0, 4);
+        if (hit.poster_path) document.getElementById('m-poster').value = `https://image.tmdb.org/t/p/w500${hit.poster_path}`;
+        document.getElementById('m-desc').value = hit.overview || '';
+        showToast('TMDB metadata filled');
+      } catch (_) { showToast('TMDB fetch failed'); }
+    }
+    async function saveMovieForm(e) {
+      e.preventDefault();
+      const editId = document.getElementById('edit-movie-id').value;
+      const syncSb = document.getElementById('sync-supabase').checked;
+      saveJson(STORAGE_KEYS.syncSb, syncSb);
+
+      const movie = {
+        id: editId || 'm_' + Date.now(),
+        title: document.getElementById('m-title').value.trim(),
+        type: document.getElementById('m-type').value,
+        ott: document.getElementById('m-ott').value,
+        year: Number(document.getElementById('m-year').value) || 2026,
+        poster: document.getElementById('m-poster').value.trim(),
+        stream: document.getElementById('m-stream').value.trim(),
+        genre: document.getElementById('m-genre').value.trim(),
+        trending: document.getElementById('m-trending').checked,
+        desc: document.getElementById('m-desc').value.trim()
+      };
+
+      const idx = state.movies.findIndex(x => x.id === movie.id);
+      if (idx >= 0) state.movies[idx] = movie; else state.movies.unshift(movie);
+      saveJson(STORAGE_KEYS.movies, state.movies);
+
+      if (syncSb && sbClient) {
+        try {
+          await sbClient.from('movies').upsert({
+            title: movie.title, type: movie.type, ott_platform: movie.ott, year: movie.year,
+            poster_url: movie.poster, stream_url: movie.stream, genre: movie.genre, description: movie.desc
+          });
+        } catch (_) {}
+      }
+
+      resetMovieForm();
+      renderAdminMovies();
+      render();
+      showToast(editId ? 'Updated title' : 'Published to TM40');
+    }
+    function editMovie(id) {
+      const m = state.movies.find(x => x.id === id);
+      if (!m) return;
+      document.getElementById('edit-movie-id').value = m.id;
+      document.getElementById('m-title').value = m.title;
+      document.getElementById('m-type').value = m.type;
+      document.getElementById('m-ott').value = m.ott;
+      document.getElementById('m-year').value = m.year || 2026;
+      document.getElementById('m-poster').value = m.poster || '';
+      document.getElementById('m-stream').value = m.stream || '';
+      document.getElementById('m-genre').value = m.genre || '';
+      document.getElementById('m-trending').checked = !!m.trending;
+      document.getElementById('m-desc').value = m.desc || '';
+      document.getElementById('m-submit-btn').textContent = 'Save Changes';
+    }
+    function deleteMovie(id) {
+      state.movies = state.movies.filter(x => x.id !== id);
+      saveJson(STORAGE_KEYS.movies, state.movies);
+      renderAdminMovies();
+      render();
+      showToast('Deleted');
+    }
+    function resetMovieForm() {
+      document.getElementById('edit-movie-id').value = '';
+      document.getElementById('m-title').value = '';
+      document.getElementById('m-poster').value = '';
+      document.getElementById('m-stream').value = '';
+      document.getElementById('m-genre').value = '';
+      document.getElementById('m-desc').value = '';
+      document.getElementById('m-trending').checked = false;
+      document.getElementById('m-submit-btn').textContent = 'Publish to TM40';
+    }
+    function renderAdminMovies() {
+      const box = document.getElementById('admin-movie-list');
+      if (!box) return;
+      box.innerHTML = state.movies.map(m => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs">
+          <div class="truncate"><strong class="text-white">${m.title}</strong> <span class="text-gray-400">(${m.ott})</span></div>
+          <div class="flex gap-1.5 flex-shrink-0">
+            <button onclick="editMovie('${m.id}')" class="px-2.5 py-1 rounded bg-white/15 text-white font-bold">Edit</button>
+            <button onclick="deleteMovie('${m.id}')" class="px-2.5 py-1 rounded bg-rose-600/80 text-white font-bold">Delete</button>
+          </div>
+        </div>`).join('');
+    }
+
+    async function syncFromSupabaseOnStart() {
+      if (!sbClient) return;
+      try {
+        const { data, error } = await sbClient.from('movies').select('*').limit(50);
+        if (error || !Array.isArray(data) || !data.length) return;
+        const mapped = data.map((r, i) => ({
+          id: r.id || 'sb_' + i,
+          title: r.title,
+          type: r.type || 'movie',
+          ott: r.ott_platform || 'Aha',
+          year: r.year || 2026,
+          genre: r.genre || '',
+          trending: i < 4,
+          poster: r.poster_url || '',
+          backdrop: r.backdrop_url || r.poster_url || '',
+          stream: r.stream_url || '',
+          desc: r.description || ''
+        }));
+        const existingIds = new Set(state.movies.map(x => x.title.toLowerCase()));
+        const extras = mapped.filter(x => !existingIds.has(x.title.toLowerCase()));
+        if (extras.length) {
+          state.movies = [...extras, ...state.movies];
+          render();
+        }
+      } catch (_) {}
+    }
+
+    switchTab('home');
+    syncFromSupabaseOnStart();
+  </script>
+</body>
+</html>
