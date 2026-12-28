@@ -184,7 +184,7 @@ const formatTimeNow = () => {
   }
 };
 
-const generateGuestId = () => `#EW-${Math.floor(1000 + Math.random() * 8999)}`;
+const generateGuestId = () => "#EW-" + Math.floor(1000 + Math.random() * 8999);
 
 // ==========================================
 // 5. MAIN APP COMPONENT
